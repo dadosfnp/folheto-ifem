@@ -318,6 +318,24 @@ gh pr merge --merge --delete-branch
 > `folhetos.json` da `main` apontar para a tag antiga, a landing continua
 > entregando os PDFs velhos.
 
+### Lote em outra pasta
+
+Os dois scripts leem `output/` e `export_folheto/` por padrão. Para publicar um lote
+guardado em outra pasta, troque os passos 3 e 4:
+
+```powershell
+# confere antes: com -DryRun nada é enviado
+.\tools\publicar_release.ps1 -Tag v8 -Pasta "output/Acima de 80 mil" -DryRun
+.\tools\publicar_release.ps1 -Tag v8 -Pasta "output/Acima de 80 mil" -Titulo "Folhetos IFEM 2025"
+
+python tools/build_site.py --release-tag v8 `
+  --pdfs "output/Acima de 80 mil" --dados data/ifem/dados-ifem/acima_80_mil
+```
+
+`--pdfs` e `--dados` andam juntos: ranking e quintil da landing saem dos dados, e
+precisam ser os mesmos que geraram os PDFs. O aviso `PDF(s) sem dado` indica pastas
+de lotes diferentes.
+
 ### Conferir que subiu
 
 ```powershell

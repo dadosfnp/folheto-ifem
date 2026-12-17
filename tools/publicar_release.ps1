@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Publica os PDFs de output/ como assets de um GitHub Release.
+    Publica os PDFs de output/ (ou de -Pasta) como assets de um GitHub Release.
 
 .DESCRIPTION
     Por que existe em vez de um `gh release create output/*.pdf` direto:
@@ -17,11 +17,13 @@
 .EXAMPLE
     .\tools\publicar_release.ps1 -Tag v2 -Titulo "Folhetos IFEM 2025"
     .\tools\publicar_release.ps1 -Tag v2 -Retomar     # sobe so o que falta
+    .\tools\publicar_release.ps1 -Tag v8 -Pasta "output/Acima de 80 mil"
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Titulo = "Folhetos IFEM",
     [string]$Notas = "",
+    [string]$Pasta = "output",
     [int]$TamanhoLote = 40,
     [switch]$Retomar,
     [switch]$DryRun
@@ -41,11 +43,15 @@ function Parar($msg) {
     exit 1
 }
 
-$pdfs = Get-ChildItem (Join-Path $raiz "output") -Filter "*.pdf" -File
-if ($pdfs.Count -eq 0) { Parar "Nenhum PDF em output/" }
+# Caminho relativo vale a partir da raiz do projeto, nao de onde o script foi chamado.
+if (-not [System.IO.Path]::IsPathRooted($Pasta)) { $Pasta = Join-Path $raiz $Pasta }
+if (-not (Test-Path -LiteralPath $Pasta -PathType Container)) { Parar "Pasta nao encontrada: $Pasta" }
+
+$pdfs = @(Get-ChildItem -LiteralPath $Pasta -Filter "*.pdf" -File)
+if ($pdfs.Count -eq 0) { Parar "Nenhum PDF em $Pasta" }
 
 $totalMB = [math]::Round(($pdfs | Measure-Object -Property Length -Sum).Sum / 1MB, 0)
-Write-Host "Release: $Tag  |  $($pdfs.Count) PDFs  |  $totalMB MB"
+Write-Host "Release: $Tag  |  $($pdfs.Count) PDFs  |  $totalMB MB  |  $Pasta"
 
 # Release ja existe?
 gh release view $Tag --repo $repo *> $null
