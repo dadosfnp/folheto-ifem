@@ -290,10 +290,15 @@ def rank(curr, total):
     return {"posicao": int(curr), "total": int(total)}
 
 
+# Casas decimais dos valores derivados. Quem arredonda para ler é a página: com 2
+# casas aqui, o folheto arredondava duas vezes e 8,547 virava 8,55 e depois 8,6.
+CASAS = 10
+
+
 def delta_pct(novo, antigo):
     if not antigo or not novo or antigo <= 0:
         return None
-    return round(((novo / antigo) - 1) * 100, 2)
+    return round(((novo / antigo) - 1) * 100, CASAS)
 
 
 def num(v):
@@ -455,7 +460,9 @@ def computar_percentis(base: pd.DataFrame, percentis_planilha: dict) -> dict:
             continue
         for cod in sub["cod_ibge"]:
             pct = percentis_planilha.get(cod, {}).get(col)
-            if pct is None:
+            # A planilha usa -1 quando o município é o único com a receita (ICMS,
+            # IPVA e FPE no Distrito Federal): não há com quem comparar.
+            if pct is None or pct < 0:
                 continue
             resultado.setdefault(cod, {})[field] = {"supera_pct": int(pct), "total": total}
     return resultado
@@ -476,7 +483,7 @@ def _rubricas(row, colunas_map, labels, pop, percentis) -> list:
             "rubrica": labels[field],
             "field": field,
             "valor_absoluto": round(v, 2),
-            "per_capita": round(v / pop, 2) if pop else None,
+            "per_capita": round(v / pop, CASAS) if pop else None,
         }
         if percentis and field in percentis:
             item["supera_pct_nacional"] = percentis[field]["supera_pct"]
@@ -612,7 +619,7 @@ def gerar_medias_receitas() -> dict:
         for field, _, _ in RUBRICAS_MEDIAS:
             col = FIELD_PARA_COL.get(field)
             v = num(row.get(col)) if col and col in row.index else None
-            out[field] = round(v, 2) if isinstance(v, (int, float)) else None
+            out[field] = round(v, CASAS) if isinstance(v, (int, float)) else None
         return out
 
     m_nac, md_nac = ler("media_nacional_detalhamento.xlsx"), ler("mediana_nacional_detalhamento.xlsx")
@@ -659,37 +666,29 @@ def gerar_medias_receitas() -> dict:
     }
 
 
-# Médias nacionais das variações 2000 -> ano de referência, usadas como linha de
-# comparação no folheto. Hardcoded como no export oficial: recalcular a partir do
-# snapshot local das planilhas não reproduz estes números com fidelidade.
-#
-# ATENÇÃO — estes valores foram calculados para 2024 e NÃO acompanham o ANO_REF.
-# Com ANO_REF em outro ano, o folheto compara o município de um ano contra uma
-# média nacional de outro. `calcular_medias_nacionais()` avisa quando isso
-# acontece; a decisão de atualizar os números é editorial, não automática.
-MEDIAS_NACIONAIS = {"receita": 316.74, "populacao": 16.04}
-ANO_MEDIAS_NACIONAIS = 2024
-
-
-def calcular_medias_nacionais() -> dict:
+def calcular_medias_nacionais(base: pd.DataFrame) -> dict:
     """
-    Devolve as médias nacionais de comparação (ver MEDIAS_NACIONAIS).
+    Médias nacionais da variação 2000 -> ANO_REF, a linha de comparação das
+    páginas Síntese Fiscal e Variações.
 
-    Avisa em stderr quando as médias não são do ANO_REF em uso. O aviso é
-    barulhento de propósito: o número entra no folheto de qualquer jeito, e sem
-    ele a divergência de ano passa sem ninguém notar — foi assim que a página
-    "Metodologia" saiu vazia por meses.
+    É a média simples das variações dos municípios, o mesmo método das planilhas
+    `crescimento_medio_receita_porte.xlsx` e `crescimento_medio_populacao_porte.xlsx`:
+    ponderadas pelo número de municípios de cada porte, elas dão este número.
+
+    Sai das planilhas a cada execução. Antes era uma constante copiada do export
+    oficial (316,74% e 16,04%, de 2024), e o folheto de 2025 comparava o
+    município com a média do ano errado. O painel do IFEM ainda usa a constante
+    (`detail_mun/views.py` e `detail_agg/views.py` no Subfinanciados).
     """
-    if ANO_REF != ANO_MEDIAS_NACIONAIS:
-        print(f"\n[aviso] médias nacionais de comparação são de "
-              f"{ANO_MEDIAS_NACIONAIS}, mas ANO_REF é {ANO_REF}. O folheto vai "
-              f"comparar o município de {ANO_REF} contra uma média nacional de "
-              f"{ANO_MEDIAS_NACIONAIS}.", file=sys.stderr)
-        print(f"        Se quiser corrigir, atualize MEDIAS_NACIONAIS e "
-              f"ANO_MEDIAS_NACIONAIS em tools/{Path(__file__).name}.",
-              file=sys.stderr)
-    # Copia: o chamador não deve conseguir mutar a constante do módulo.
-    return dict(MEDIAS_NACIONAIS)
+    def media(novo: str, antigo: str) -> float:
+        par = base[[novo, antigo]].dropna()
+        par = par[(par[antigo] > 0) & (par[novo] > 0)]
+        return round(float(((par[novo] / par[antigo] - 1) * 100).mean()), 2)
+
+    return {
+        "receita": media("receita_pc", "receita_00_pc"),
+        "populacao": media("populacao_25", "populacao_00"),
+    }
 
 
 # --------------------------------------------------------------------------
@@ -717,8 +716,8 @@ def main() -> int:
     base = montar_base(dfs)
     print(f"\nBase consolidada: {len(base):,} municípios")
 
-    medias = calcular_medias_nacionais()
-    print(f"Médias nacionais 2000->{ANO_MEDIAS_NACIONAIS}: "
+    medias = calcular_medias_nacionais(base)
+    print(f"Médias nacionais 2000->{ANO_REF}: "
           f"receita {medias['receita']}% | população {medias['populacao']}%")
 
     print("Calculando percentis por rubrica...")

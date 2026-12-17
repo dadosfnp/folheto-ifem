@@ -10,7 +10,8 @@ assets/
 │   ├── fnp-logo.png         # Logo oficial FNP (rodapé de todas as páginas)
 │   └── ifem-logo.png        # Logo IFEM (apenas folhetos do tema IFEM)
 ├── padroes/
-│   └── (padrão modular geométrico — usar nas divisórias e capas)
+│   └── arte{0,1,2}.png      # Referência das faixas de rodapé (o código desenha
+│                            # em vetor: python/core/artes.py)
 └── (capas e fundos prontos)
     ├── capa-cosip.png       # Capa do tema COSIP
     ├── capa-ifem.png        # Capa do tema IFEM

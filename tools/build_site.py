@@ -17,6 +17,10 @@ Uso típico:
        (owner/repo são auto-detectados de `git remote get-url origin`;
         sobrescreva com --owner / --repo se necessário.)
 
+Lote fora das pastas padrão — passe as DUAS, os PDFs e os dados que os geraram:
+         python tools/build_site.py --release-tag v8 \\
+             --pdfs "output/Acima de 80 mil" --dados data/ifem/dados-ifem/acima_80_mil
+
 Subir os PDFs em batch via CLI (precisa do `gh` autenticado):
     gh release create v1 output/FolhetoIFEM_*.pdf --title "Folhetos IFEM v1" \\
         --notes "Lote inicial de folhetos IFEM por município."
@@ -101,20 +105,23 @@ def _detectar_owner_repo() -> tuple[str | None, str | None]:
     return (m.group(1), m.group(2))
 
 
-def _carregar_indice_municipios() -> dict[str, dict]:
+def _carregar_indice_municipios(dados_dir: Path) -> dict[str, dict]:
     """
     Lê os JSONs dos municípios e devolve {cod_ibge: meta}.
 
     Duas origens: o lote do ano corrente e `_sem_declaracao/`, que guarda os
     municípios que não declararam receita no ano e cujo folheto foi gerado com a
     base anterior + ressalva (ver tools/gerar_sem_declaracao.py). Sem a segunda,
-    essas cidades sumiriam da landing mesmo tendo PDF publicado.
+    essas cidades sumiriam da landing mesmo tendo PDF publicado. Ela é procurada
+    dentro do lote e, se não houver, ao lado dele (o caso de `export_folheto/`).
     """
     idx: dict[str, dict] = {}
-    fontes = [EXPORT_DIR]
-    sem_decl = EXPORT_DIR.parent / "_sem_declaracao"
-    if sem_decl.is_dir():
-        fontes.append(sem_decl)
+    fontes = [dados_dir]
+    for sem_decl in (dados_dir / "_sem_declaracao",
+                     dados_dir.parent / "_sem_declaracao"):
+        if sem_decl.is_dir():
+            fontes.append(sem_decl)
+            break
 
     for pasta in fontes:
         for jpath in sorted(pasta.glob("*.json")):
@@ -181,16 +188,18 @@ def _agora_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def build(release_tag: str, owner: str, repo: str) -> None:
-    if not OUTPUT_DIR.exists():
-        sys.exit(f"output/ não encontrado em {OUTPUT_DIR}")
-    if not EXPORT_DIR.exists():
-        sys.exit(f"export_folheto/ não encontrado em {EXPORT_DIR}")
+def build(release_tag: str, owner: str, repo: str,
+          pdfs_dir: Path = OUTPUT_DIR, dados_dir: Path = EXPORT_DIR) -> None:
+    if not pdfs_dir.is_dir():
+        sys.exit(f"Pasta de PDFs não encontrada: {pdfs_dir}")
+    if not dados_dir.is_dir():
+        sys.exit(f"Pasta de dados não encontrada: {dados_dir}")
 
     DOCS_DIR.mkdir(exist_ok=True)
 
-    municipios_meta = _carregar_indice_municipios()
-    pdfs_disponiveis = {p.name for p in OUTPUT_DIR.glob("FolhetoIFEM_*.pdf")}
+    municipios_meta = _carregar_indice_municipios(dados_dir)
+    pdfs_disponiveis = {p.name for p in pdfs_dir.glob("FolhetoIFEM_*.pdf")}
+    sem_dado = set(pdfs_disponiveis)
 
     base_release_url = (
         f"https://github.com/{owner}/{repo}/releases/download/{release_tag}/"
@@ -204,11 +213,20 @@ def build(release_tag: str, owner: str, repo: str) -> None:
         # aponta a URL pro nome sem acento (forma como o GitHub Releases guarda).
         if fname_local not in pdfs_disponiveis:
             continue
+        sem_dado.discard(fname_local)
         items.append({
             **meta,
             "pdf":          base_release_url + fname_release,
             "pdf_filename": fname_release,
         })
+
+    # PDF sem dado correspondente não entra no índice. Com --pdfs e --dados
+    # independentes, isto é o sintoma de ter passado pastas de lotes diferentes.
+    if sem_dado:
+        print(f"[aviso] {len(sem_dado)} PDF(s) sem dado em {dados_dir}, "
+              f"fora do índice: {', '.join(sorted(sem_dado)[:5])}", file=sys.stderr)
+    if not items:
+        sys.exit("Nenhum município no índice — folhetos.json não foi alterado.")
 
     # Cidades grandes primeiro — são as mais procuradas.
     items.sort(key=lambda x: -x["populacao"])
@@ -244,6 +262,11 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--release-tag", required=True,
                    help="Tag da release do GitHub que contém os PDFs (ex.: v1).")
+    p.add_argument("--pdfs", type=Path, default=OUTPUT_DIR,
+                   help="Pasta dos PDFs publicados na release (padrão: output/).")
+    p.add_argument("--dados", type=Path, default=EXPORT_DIR,
+                   help="Pasta dos JSONs que geraram esses PDFs "
+                        "(padrão: data/ifem/dados-ifem/export_folheto/).")
     p.add_argument("--owner", default=auto_owner,
                    help=f"Owner do repo no GitHub (auto: {auto_owner!r}).")
     p.add_argument("--repo",  default=auto_repo,
@@ -253,7 +276,8 @@ def main():
     if not args.owner or not args.repo:
         sys.exit("Owner/repo do GitHub não detectados. Passe --owner e --repo.")
 
-    build(release_tag=args.release_tag, owner=args.owner, repo=args.repo)
+    build(release_tag=args.release_tag, owner=args.owner, repo=args.repo,
+          pdfs_dir=args.pdfs.resolve(), dados_dir=args.dados.resolve())
 
 
 if __name__ == "__main__":

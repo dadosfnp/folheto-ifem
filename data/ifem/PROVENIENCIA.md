@@ -49,10 +49,10 @@ Entrou no Subfinanciados pelo commit `bf68b6a` (04/08/2026), PR #85
 
 | Planilha | Linhas |
 |---|---|
-| `receitas_correntes_2025.xlsx` | 5.440 municípios |
+| `receitas_correntes_2025.xlsx` | 5.479 municípios |
 | `populacao.xlsx` | 5.570 municípios |
 
-A diferença (130) são municípios sem dado de receita declarado. O gerador trata
+A diferença (91) são municípios sem dado de receita declarado. O gerador trata
 ausência de dado explicitamente — não preenche com zero.
 
 ## Recorte publicado
@@ -68,6 +68,21 @@ habitantes — listados em [`docs/folhetos.json`](../../docs/folhetos.json):
 O critério (acima de 80 mil habitantes) é o mesmo desde o release `v1`. O que muda
 entre releases é o ano dos dados e, com ele, quantos municípios caem na segunda
 linha.
+
+## Mapas ("Os Municípios no IFEM")
+
+`mapa_IFEM.png` e `regioes/<UF>.png` são gerados por
+[`tools/gerar_mapas.py`](../../tools/gerar_mapas.py), não recortados do site:
+
+| O quê | De onde |
+|---|---|
+| bolinha de cada município (posição, cor, tamanho) | `populacao.xlsx` (`coordx`, `coordy`, `populacao_25`) + `receitas_correntes_<ANO_REF>.xlsx` (`quintil`) |
+| território e divisas entre estados | `<Subfinanciados>/ifem/static/ifem/dados/malha_municipios.json`, a malha do IBGE simplificada que a landing do IFEM usa |
+
+Municípios sem receita declarada no ano aparecem só como território, sem
+bolinha. A legenda da página é desenhada em vetor pelo gerador do folheto, com
+as mesmas cores e raios (`python/temas/ifem_mapa.py`). Ao virar o `ANO_REF`,
+rode `python tools/gerar_mapas.py` de novo: os quintis mudam.
 
 ## Conteúdo editorial
 

@@ -10,11 +10,11 @@ Layout estilo revista: pág 1 capa (direita sozinha) + 4 spreads (2-3, 4-5, 6-7,
 Stripe lateral sempre na borda externa do spread.
 """
 import json
+import re
 import sys
-from io import BytesIO
 
 from reportlab.lib import colors
-from reportlab.lib.utils import simpleSplit, ImageReader
+from reportlab.lib.utils import simpleSplit
 
 from core.base_folheto import FolhetoFNP
 from core.tokens import (
@@ -39,10 +39,15 @@ from core.components import (
     draw_icon_cadunico, draw_icon_grafico,
 )
 from core.capa import draw_capa_padrao
-from core.ultima import draw_ultima_padrao
+from core.ultima import draw_ultima_padrao, draw_arte_complemento
 from core.paleta_ranking import cor_por_percentil, cor_por_quintil
 from core.padrao import draw_alfabeto_decoracao
+from core.artes import draw_arte_rodape, ratio_arte
 from core.asset_cache import cached_image
+from core.qr import draw_qr
+
+from .ifem_resumo import NBSP, blocos_resumo_fiscal
+from .ifem_mapa import FAIXAS_POP
 
 
 # ─── SAFE ZONE: limites verticais do conteúdo de qualquer página ────────────
@@ -133,16 +138,24 @@ def _reais(v, em_mil=False, cifrao=True):
 
     A unidade e decidida por LINHA, nunca por celula: com "1,9 mil" ao lado de
     "769" o leitor compara 1,9 com 769 e conclui o oposto do que o dado diz.
+
+    Valor que uma casa arredondaria para zero ganha a segunda ("R$ 0,03"): a
+    linha só existe porque o município tem a receita, e "R$ 0,0" diria que não.
     """
     if v is None:
         return "n/d"
-    if em_mil:
-        txt = f"{v/1000:.1f}".replace(".", ",") + " mil"
-    elif v >= 10:
+    menor = ""
+    if v >= 10 and not em_mil:
         txt = _fmt_int(v)
     else:
-        txt = f"{v:.1f}".replace(".", ",")
-    return f"R$ {txt}" if cifrao else txt
+        n = v / 1000 if em_mil else v
+        casas = 1
+        if n > 0 and round(n, 1) == 0:
+            casas = 2
+            if round(n, 2) == 0:
+                menor, n = "< ", 0.01
+        txt = _br(n, casas) + (" mil" if em_mil else "")
+    return f"{menor}R$ {txt}" if cifrao else f"{menor}{txt}"
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -222,6 +235,21 @@ def _fmt_total_unidade(v):
     return (f"R$ {int(round(v)):,}".replace(",", "."), "")
 
 
+def _fmt_total_extenso(v):
+    """Valor monetário com a unidade por extenso: 'R$ 8,4 bilhões',
+    'R$ 39,6 milhões', 'R$ 1,8 milhão', 'R$ 52,8 mil'.
+
+    Para listas em que as grandezas se misturam: abreviados, 'mi' e 'mil' um
+    embaixo do outro se confundem, e fixar a unidade em bilhões imprimia
+    'R$ 0,0 bi' em quase todo município."""
+    valor, unidade = _fmt_total_unidade(v)
+    extenso = {"bi": ("bilhão", "bilhões"), "mi": ("milhão", "milhões")}
+    if unidade in extenso:
+        # Em português o plural começa em 2: "1,8 milhão", "2,0 milhões".
+        unidade = extenso[unidade][0 if valor.startswith("R$ 1,") else 1]
+    return f"{valor} {unidade}".strip()
+
+
 def _fmt_pop(v):
     """Formata população em unidade legível:
         ≥ 1 mi  → '6,7 mi'
@@ -259,6 +287,15 @@ class FolhetoIFEM(FolhetoFNP):
     def __init__(self, dados: dict, output_path=None):
         super().__init__(dados, output_path)
         self._panorama_clima = None   # lazy: ver property panorama_clima
+
+        # Textos do Resumo Fiscal (página 2). Sem o dado essencial a página sai
+        # do folheto, como a seção de risco sem o bloco `risco_climatico`, e o
+        # aviso diz por quê: texto sobre dado ausente não se inventa.
+        self.blocos_resumo = blocos_resumo_fiscal(self.d, self.nome, self.uf)
+        if self.blocos_resumo is None:
+            print(f"[aviso] {self.nome}/{self.uf}: sem quintil, percentis de "
+                  f"transferência ou _medias_receitas.json; o Resumo Fiscal sai "
+                  f"do folheto.", file=sys.stderr)
 
     # Atalhos
     @property
@@ -377,13 +414,10 @@ class FolhetoIFEM(FolhetoFNP):
         c.drawString(x, y, nome_uf)
         return y - 26
 
-    # Artes decorativas do rodapé, da mais alta para a mais fina. O ratio vem
-    # das dimensões reais do PNG (assets/padroes) — não estimar.
-    ARTES_RODAPE = (
-        ("arte2", 592 / 216),   # faixa alta
-        ("arte1", 591 / 108),   # faixa fina
-        ("arte0", 437 / 39),    # ultra-fina
-    )
+    # Artes decorativas do rodapé, da mais alta para a mais fina. São vetor, e
+    # o desenho e a proporção de cada uma ficam em core/artes.py.
+    ARTES_RODAPE = tuple((nome, ratio_arte(nome))
+                         for nome in ("arte2", "arte1", "arte0"))
     # Abaixo disso a arte vira um carimbo perdido no meio da página: melhor
     # descer para a próxima mais fina ou não desenhar nada.
     LARGURA_MIN_ARTE = 0.6
@@ -410,32 +444,24 @@ class FolhetoIFEM(FolhetoFNP):
 
         x0 = STRIPE_W + MARGIN if lado == "esq" else MARGIN
         w_disp = CONTENT_W
-        padroes_dir = ASSETS_DIR / "padroes"
 
         preferida = arte or ("arte1" if forcar_fina else "arte2")
         inicio = next((i for i, (nome, _) in enumerate(self.ARTES_RODAPE)
                        if nome == preferida), 0)
 
         for nome, ratio in self.ARTES_RODAPE[inicio:]:
-            img_path = padroes_dir / f"{nome}.png"
-            if not img_path.exists():
-                continue
-            h_cheia = w_disp / ratio
-            if h_cheia <= h_disp:
+            if w_disp / ratio <= h_disp:
                 # Cabe inteira: largura total do conteúdo, que é o encaixe
                 # mais elegante e o que já está impresso hoje.
-                w_fit, h_fit = w_disp, h_cheia
+                w_fit = w_disp
             else:
                 # Não cabe: encolhe preservando o ratio, mas só até o limite em
                 # que ainda lê como faixa. Abaixo disso, tenta a próxima.
-                h_fit = h_disp
-                w_fit = h_fit * ratio
+                w_fit = h_disp * ratio
                 if w_fit < w_disp * self.LARGURA_MIN_ARTE:
                     continue
             img_x = x0 + (w_disp - w_fit) / 2
-            c.drawImage(cached_image(img_path), img_x, base_y,
-                        width=w_fit, height=h_fit,
-                        preserveAspectRatio=True, mask="auto")
+            draw_arte_rodape(c, nome, img_x, base_y, w_fit)
             return
 
     def construir_paginas(self):
@@ -443,13 +469,16 @@ class FolhetoIFEM(FolhetoFNP):
         detalhamento da receita — agora em tabela, não mais em cards."""
         antes = [
             self._pag_capa,             # 1
-            self._pag_problema,         # 2
-            self._pag_sintese,          # 3  Síntese Fiscal 2000–2024
-            self._pag_variacoes,        # 4  gráficos receita + população
-            self._pag_resumo,           # 5
-            self._pag_estrutura,        # 6  pizza: composição em %, outra pergunta
-            self._pag_receita_n12,      # 7  tabela: níveis 1 e 2
+            self._pag_resumo_fiscal,    # 2  texto: quintil, transferências, arrecadação
+            self._pag_problema,         # 3
+            self._pag_sintese,          # 4  Síntese Fiscal 2000–2024
+            self._pag_variacoes,        # 5  gráficos receita + população
+            self._pag_resumo,           # 6
+            self._pag_estrutura,        # 7  pizza: composição em %, outra pergunta
+            self._pag_receita_n12,      # 8  tabela: níveis 1 e 2
         ]
+        if self.blocos_resumo is None:
+            antes.remove(self._pag_resumo_fiscal)
         # O nível 3 ocupa quantas páginas precisar. No A5, dos 417 do recorte,
         # 416 cabem em uma e 1 pede duas (no 20x20 eram 355 e 62) — medido,
         # não estimado.
@@ -473,11 +502,18 @@ class FolhetoIFEM(FolhetoFNP):
             miolo = antes + [self._pag_metodologia,
                              self._pag_risco_panorama, self._pag_risco_municipio]
 
-        return miolo + [
+        paginas = miolo + [
             self._pag_mapa_brasil,      # mapa IFEM dos 5.479 municípios
             self._pag_convite,          # QR code
-            self._pag_ultima,           # verso do folheto — padrão FNP
         ]
+        # O folheto é impresso frente e verso: com total ímpar, a última folha
+        # sai com um lado em branco e o verso deixa de ser a última página. A
+        # página de arte entra antes do verso e fecha a conta par. Ela fica no
+        # fim, e não no miolo, para não deslocar o spread de risco, que precisa
+        # começar em página par.
+        if (len(paginas) + 1) % 2:
+            paginas.append(self._pag_arte)
+        return paginas + [self._pag_ultima]   # verso: sempre a última
 
     # ─── 1. Capa ────────────────────────────────────────────────────────────
 
@@ -501,7 +537,175 @@ class FolhetoIFEM(FolhetoFNP):
             seed=self._seed(),
         )
 
-    # ─── 2. Problema (dados de _problema.json) ──────────────────────────────
+    # ─── 2. Resumo Fiscal (textos de temas/ifem_resumo.py) ──────────────────
+
+    # Corpo do texto, do maior para o menor: a página usa o maior tamanho que
+    # deixa os três blocos caberem. Medido no recorte de 424: a mediana cabe a
+    # 10pt e o pior caso pede 9pt. 8,5pt é o piso da casa para texto corrido
+    # (DESIGN_SYSTEM §3).
+    FS_RESUMO = (10, 9.5, 9, 8.5)
+    TITULO_RESUMO_H = 17     # da linha do título à primeira linha do texto
+    GAP_RESUMO = 10          # entre o fim de um bloco e o título do próximo
+    CAPTION_RESUMO_H = 20    # legenda de fonte abaixo do último bloco
+
+    def _pag_resumo_fiscal(self, c, n):
+        """Abre o folheto: a situação fiscal do município em três blocos de
+        texto (posição no país, transferências, arrecadação própria).
+
+        Os textos vêm prontos de `ifem_resumo.py`, porta do script R; aqui é só
+        diagramação.
+        """
+        lado = self._moldura_pagina(c, n)
+        x = self._content_x(lado)
+        y = self._draw_cabecalho(c, x, SAFE_TOP, secao=f"Resumo do Financiamento do Município - {ANO_REF}")
+
+        piso = SAFE_BOTTOM + self.CAPTION_RESUMO_H
+        fs = next((f for f in self.FS_RESUMO
+                   if self._layout_resumo(c, x, y, f, desenhar=False) >= piso), None)
+        if fs is None:
+            fs = self.FS_RESUMO[-1]
+            print(f"[aviso] {self.nome}/{self.uf}: o Resumo Fiscal não coube nem a "
+                  f"{fs}pt e invade o rodapé. Confira a página 2.", file=sys.stderr)
+        y = self._layout_resumo(c, x, y, fs, desenhar=True)
+
+        y -= 4
+        draw_caption(c, "Fonte: STN/Siconfi e IBGE. Elaboração: FNP.", x, y)
+        self._decorar_rodape(c, lado, y - 8, seed_offset=2, forcar_fina=True)
+
+    def _layout_resumo(self, c, x, y, fs, desenhar):
+        """Desenha os blocos a partir de `y`, ou só mede, com desenhar=False.
+        Devolve o Y abaixo da última linha.
+
+        Medir e desenhar passam pelo MESMO caminho de propósito: uma conta de
+        altura paralela à do desenho foi o que cobriu a última linha das
+        tabelas nos 424 folhetos de agosto/2026 (tasks/lessons.md).
+        """
+        lh = fs * 1.5
+        for i, bloco in enumerate(self.blocos_resumo):
+            if i:
+                y -= self.GAP_RESUMO
+            if desenhar:
+                self._titulo_bloco_resumo(c, x, y, bloco.titulo,
+                                          self._selo_quintil() if i == 0 else None)
+            y -= self.TITULO_RESUMO_H
+            linhas = self._linhas_ricas(c, self._runs_destaque(bloco.texto, fs),
+                                        CONTENT_W, justificar=True)
+            if desenhar:
+                self._desenhar_linhas(c, linhas, x, y, lh)
+            y -= len(linhas) * lh
+        return y
+
+    @staticmethod
+    def _runs_destaque(texto, fs):
+        """Texto com trechos entre ** -> lista de (texto, fonte, fs, cor).
+
+        O destaque é o mesmo da página de Síntese: Inter Bold em BLUE_DARK.
+        Só peso e tom, sem a paleta de quintis, que significa bom ou ruim e
+        aqui pintaria número neutro (um valor em R$) como juízo.
+        """
+        runs = []
+        for i, trecho in enumerate(texto.split("**")):
+            if trecho:
+                runs.append((trecho, F(FONT_TEXTO_BOLD), fs, BLUE_DARK) if i % 2
+                            else (trecho, F(FONT_TEXTO), fs, INK))
+        return runs
+
+    @staticmethod
+    def _linhas_ricas(c, runs, largura, justificar=False):
+        """Quebra trechos de estilos diferentes em linhas, por palavra.
+
+        `runs` é [(texto, fonte, fs, cor)]. Palavra é tudo entre espaços comuns,
+        mesmo que misture estilos: a vírgula logo depois de um negrito fica
+        grudada nele e nunca começa a linha seguinte. O espaço não separável
+        prende "R$ 858" numa palavra só (o simpleSplit do ReportLab não
+        respeita, e deixava o cifrão no fim de uma linha e o valor na outra).
+
+        Com `justificar`, a sobra de cada linha é repartida entre os espaços
+        entre palavras, menos na última linha do parágrafo, que fica alinhada à
+        esquerda. A quebra é a mesma nos dois modos: só as posições mudam.
+
+        Devolve linhas como listas de (pedaço, fonte, fs, cor, x_relativo,
+        começa_palavra).
+        """
+        palavras, atual = [], []
+        for texto, fonte, fs, cor in runs:
+            for pedaco in re.split(r"( )", texto):
+                if pedaco == " ":
+                    if atual:
+                        palavras.append(atual)
+                        atual = []
+                elif pedaco:
+                    atual.append((pedaco.replace(NBSP, " "), fonte, fs, cor))
+        if atual:
+            palavras.append(atual)
+
+        linhas, ocupado, linha, cx = [], [], [], 0.0
+        for pal in palavras:
+            w = sum(c.stringWidth(t, f, s) for t, f, s, _ in pal)
+            esp = c.stringWidth(" ", pal[0][1], pal[0][2])
+            if linha and cx + esp + w > largura:
+                linhas.append(linha)
+                ocupado.append(cx)
+                linha, cx = [], 0.0
+            px = cx + esp if linha else 0.0
+            for k, (t, f, s, cor) in enumerate(pal):
+                linha.append((t, f, s, cor, px, k == 0))
+                px += c.stringWidth(t, f, s)
+            cx = px
+        if linha:
+            linhas.append(linha)
+            ocupado.append(cx)
+
+        if justificar:
+            for i in range(len(linhas) - 1):          # a última fica à esquerda
+                vaos = sum(1 for *_, inicio in linhas[i] if inicio) - 1
+                if vaos <= 0:
+                    continue
+                extra = (largura - ocupado[i]) / vaos
+                vao, nova = -1, []
+                for t, f, s, cor, px, inicio in linhas[i]:
+                    vao += inicio
+                    nova.append((t, f, s, cor, px + vao * extra, inicio))
+                linhas[i] = nova
+        return linhas
+
+    @staticmethod
+    def _desenhar_linhas(c, linhas, x, y, lh):
+        for i, linha in enumerate(linhas):
+            for t, fonte, fs, cor, px, _ in linha:
+                c.setFillColor(cor)
+                c.setFont(fonte, fs)
+                c.drawString(x + px, y - i * lh, t)
+
+    def _selo_quintil(self):
+        """(texto, fundo, frente) do quintil de receita, com as cores da faixa
+        das tabelas: o mesmo selo, a mesma leitura, em todo o folheto."""
+        perc = self.d.get("percentil") or {}
+        quintil = perc.get("quintil")
+        if not quintil:
+            return None
+        return (quintil.upper(), _cor_supera(perc.get("percentil_numero")),
+                BLUE_DARK if quintil.startswith("3") else WHITE)
+
+    def _titulo_bloco_resumo(self, c, x, y, titulo, selo=None):
+        """Quadrado azul como marcador (DESIGN_SYSTEM §5.8) + título em caixa
+        alta; o selo, quando há, encosta na margem direita."""
+        c.setFillColor(BLUE)
+        c.rect(x, y, 7, 7, fill=1, stroke=0)
+        c.setFillColor(BLUE_DARK)
+        c.setFont(F(FONT_NUM_BOLD), 11.5)
+        c.drawString(x + 13, y, titulo.upper())
+        if selo:
+            texto, fundo, frente = selo
+            tw = c.stringWidth(texto, F(FONT_NUM_SEMIBOLD), 8.5)
+            sx = x + CONTENT_W - tw - 16
+            c.setFillColor(fundo)
+            c.roundRect(sx, y - 3.5, tw + 16, 15, 2, fill=1, stroke=0)
+            c.setFillColor(frente)
+            c.setFont(F(FONT_NUM_SEMIBOLD), 8.5)
+            c.drawString(sx + 8, y + 1, texto)
+
+    # ─── 3. Problema (dados de _problema.json) ──────────────────────────────
 
     def _pag_problema(self, c, n):
         prob = self.d.get("_problema") or {}
@@ -878,8 +1082,12 @@ class FolhetoIFEM(FolhetoFNP):
             draw_kpi_box(c, lbl, val, uni,
                          x + i*(kpi_w2+8),
                          y - kpi_h*2 - 8,
-                         w=kpi_w2, h=kpi_h, icone=ico, upper=False)
-        y -= kpi_h*2 + 8 + 14
+                         w=kpi_w2, h=kpi_h, icone=ico, upper=False,
+                         centralizar=True)
+        # 10 (era 14): devolve os 4pt que o card de status ganhou para separar
+        # a régua dos rótulos, e os chips de ranking ficam onde estavam,
+        # longe do rodapé.
+        y -= kpi_h*2 + 8 + 10
 
         # Divisória sutil entre KPIs e rankings (régua de quintil agora fica
         # no canto superior direito do header — não ocupa espaço no miolo).
@@ -905,11 +1113,9 @@ class FolhetoIFEM(FolhetoFNP):
         for ri, (cat_label, r_nac, r_est, r_por) in enumerate(linhas):
             y_cat = y - ri * (chip_h + cat_label_h + gap_row)
 
-            # Divisória horizontal entre os dois rankings (a partir do 2º).
-            if ri > 0:
-                c.setStrokeColor(RULE)
-                c.setLineWidth(0.6)
-                c.line(x, y_cat + cat_label_h - 2, x + CONTENT_W, y_cat + cat_label_h - 2)
+            # Sem divisória entre os dois rankings: ela caía 4pt acima da base
+            # dos chips de população e os cortava. O rótulo com filete já
+            # separa os blocos.
 
             # Rótulo da categoria com filete colorido à esquerda
             c.setFillColor(BLUE)
@@ -1005,10 +1211,12 @@ class FolhetoIFEM(FolhetoFNP):
         # Labels embaixo das pontas
         c.setFillColor(MUTED)
         c.setFont(F(FONT_TEXTO_SEMIBOLD), 7.5)
+        # 14pt abaixo da base: o quadrado destacado desce 4pt além dela, e a
+        # 10pt o rótulo encostava nele.
         c.drawCentredString(bloco_x + box_normal / 2,
-                            bloco_y_base - 10, "MENOR RECEITA")
+                            bloco_y_base - 14, "MENOR RECEITA")
         c.drawCentredString(cur_x - gap - box_normal / 2,
-                            bloco_y_base - 10, "MAIOR RECEITA")
+                            bloco_y_base - 14, "MAIOR RECEITA")
 
     def _draw_chip_ranking(self, c, x, y, w, h, escopo: str, pos: int, tot: int):
         """Chip retangular grande: rótulo do escopo no topo + posição grande
@@ -1048,7 +1256,10 @@ class FolhetoIFEM(FolhetoFNP):
         import re
         font_reg, font_bold = F(FONT_TEXTO), F(FONT_TEXTO_BOLD)
         fs, line_h = 10, 13
-        REGUA_H = 46     # régua mini: seta + quadrados + rótulos das pontas
+        # Régua mini: seta + quadrados + rótulos das pontas. 50 e não 46: os
+        # rótulos "MENOR/MAIOR RECEITA" encostavam no quadrado destacado (que é
+        # maior e desce 4pt); os 4pt a mais separam os dois.
+        REGUA_H = 50
 
         m = re.search(r"(superior|inferior) a (\d+)%", frase)
         if m:
@@ -1157,7 +1368,7 @@ class FolhetoIFEM(FolhetoFNP):
         cor_grupo = self._cores_estrutura()
         segs = [{"categoria": g["rubrica"],
                  "field":     g.get("field"),
-                 "valor_bi":  g["valor_absoluto"] / 1e9,
+                 "valor":     g["valor_absoluto"],
                  "pct":       100 * g["valor_absoluto"] / total}
                 for g in grupos]
         cores = [cor_grupo.get(s["field"], BLUE) for s in segs]
@@ -1198,7 +1409,7 @@ class FolhetoIFEM(FolhetoFNP):
             c.setFillColor(MUTED)
             c.setFont(F(FONT_TEXTO), 9)
             c.drawString(leg_x + 18 + wp + 6, row_pct_y + 4,
-                         f"R$ {seg['valor_bi']:.1f} bi".replace(".", ","))
+                         _fmt_total_extenso(seg["valor"]))
 
         y -= pie_h + 12
 
@@ -2128,14 +2339,38 @@ class FolhetoIFEM(FolhetoFNP):
 
         def _br_int(v): return f"{v:,}".replace(",", ".")
 
-        # ── 1. Área gráfica superior (bolinhas + linha) ────────────────────
-        # Layout balanceado: bolinhas no terço superior, frase no meio, barra
-        # no terço inferior — tudo centralizado verticalmente no card.
-        graf_top    = y + h - 44      # mais espaço acima das bolinhas
-        graf_bottom = y + 160         # piso do gráfico mais alto
-        graf_h      = graf_top - graf_bottom
+        # O sub-card da frase é medido ANTES do gráfico: é o topo dele que
+        # define o piso das bolinhas. Com o piso fixo (y + 160), uma frase de 3
+        # linhas (Rio de Janeiro) subia o sub-card até a bolinha de baixo e
+        # cobria parte dela.
+        parts = [
+            ("Em 2000, ",     INK,        F(FONT_TEXTO),  10),
+            (nome,            BLUE_DARK,  F(FONT_TEXTO_SEMIBOLD), 10),
+            (" estava no ",   INK,        F(FONT_TEXTO),  10),
+            (f"{_br_int(pos2000)}º", BLUE_DARK, F(FONT_TEXTO_SEMIBOLD), 10),
+            (f" lugar de {_br_int(tot2000)} e ", INK, F(FONT_TEXTO), 10),
+            (verbo,           cor_verbo,  F(FONT_TEXTO_SEMIBOLD), 10.5),
+            (" para a posição ", INK,     F(FONT_TEXTO),  10),
+            (f"{_br_int(pos2024)}º", cor_verbo, F(FONT_TEXTO_SEMIBOLD), 10),
+            (f" de {_br_int(tot2024)} no ano de {ANO_REF}, em termos de receita por habitante.", INK, F(FONT_TEXTO), 10),
+        ]
+        sub_x = x + 14
+        sub_w = w - 28
+        inner_w = sub_w - 32
+        linhas = self._quebrar_parts(c, parts, inner_w)
+        line_h = 14
+        sub_h = max(36, 12 + len(linhas) * line_h)
+        sub_y = y + 94
 
+        # ── 1. Área gráfica superior (bolinhas + linha) ────────────────────
+        # O centro da bolinha mais baixa fica a um raio (mais sombra e folga)
+        # acima do sub-card; a mais alta, abaixo do rótulo do ano. Quando o
+        # card é baixo, as duas se aproximam em altura em vez de invadir a
+        # frase: perde-se inclinação, não legibilidade.
         r = 24
+        graf_top    = y + h - 44
+        graf_bottom = min(sub_y + sub_h + r + 8, graf_top)
+        graf_h      = graf_top - graf_bottom
         x_2000 = x + 100
         x_2024 = x + w - 100
 
@@ -2179,26 +2414,8 @@ class FolhetoIFEM(FolhetoFNP):
             c.drawCentredString(cx, cy - 5, f"{pos:,}º".replace(",", "."))
 
         # ── 2. Sub-card creme com a frase descritiva (filete colorido) ─────
-        # Texto colorido por segmento. Se não couber em 1 linha (cidade com
-        # nome longo, números de 4 dígitos), quebra automaticamente em 2.
-        parts = [
-            ("Em 2000, ",     INK,        F(FONT_TEXTO),  10),
-            (nome,            BLUE_DARK,  F(FONT_TEXTO_SEMIBOLD), 10),
-            (" estava no ",   INK,        F(FONT_TEXTO),  10),
-            (f"{_br_int(pos2000)}º", BLUE_DARK, F(FONT_TEXTO_SEMIBOLD), 10),
-            (f" lugar de {_br_int(tot2000)} e ", INK, F(FONT_TEXTO), 10),
-            (verbo,           cor_verbo,  F(FONT_TEXTO_SEMIBOLD), 10.5),
-            (" para a posição ", INK,     F(FONT_TEXTO),  10),
-            (f"{_br_int(pos2024)}º", cor_verbo, F(FONT_TEXTO_SEMIBOLD), 10),
-            (f" de {_br_int(tot2024)} no ano de {ANO_REF}, em termos de receita por habitante.", INK, F(FONT_TEXTO), 10),
-        ]
-        sub_x = x + 14
-        sub_w = w - 28
-        inner_w = sub_w - 32
-        linhas = self._quebrar_parts(c, parts, inner_w)
-        line_h = 14
-        sub_h = max(36, 12 + len(linhas) * line_h)
-        sub_y = y + 94
+        # Texto colorido por segmento, medido lá em cima (quebra em quantas
+        # linhas precisar: nome longo, números de 4 dígitos).
         c.setFillColor(CREAM)
         c.roundRect(sub_x, sub_y, sub_w, sub_h, 6, fill=1, stroke=0)
         c.setFillColor(cor_verbo)
@@ -2599,7 +2816,10 @@ class FolhetoIFEM(FolhetoFNP):
                 c.line(x, ty, x + CONTENT_W, ty)
             ty -= 10
 
-    # ─── 8. Página de convite (QR para ifem.onrender.com) ───────────────────
+    # ─── 8. Página de convite: QR do painel e QR da busca por município ─────
+
+    URL_SITE = "https://ifem.fnp.org.br"            # QR do convite e rodapé do verso
+    URL_OUTROS_MUNICIPIOS = "https://ifem.fnp.org.br/selecionar-municipio/"
 
     def _pag_convite(self, c, n):
         lado = self._moldura_pagina(c, n, "Conheça o IFEM")
@@ -2616,41 +2836,43 @@ class FolhetoIFEM(FolhetoFNP):
             x, y, CONTENT_W, size=FS_BODY,
         )
 
-        # QR centralizado vertical e horizontalmente no espaço útil restante.
-        url = self.d.get("url") or "https://ifem.onrender.com"
-        try:
-            import qrcode as qr_lib
-            qr = qr_lib.QRCode(version=1, box_size=4, border=2)
-            qr.add_data(url)
-            qr.make(fit=True)
-            qr_img = qr.make_image(fill_color=QR_FILL_COLOR, back_color="white")
-            buf = BytesIO()
-            qr_img.save(buf, format="PNG")
-            buf.seek(0)
+        # Dois blocos QR + URL + legenda; o segundo tem subtítulo próprio. Os
+        # dois QR têm o mesmo lado, o maior que deixa tudo caber (até QR_SIZE),
+        # e a sobra fica metade em cima, metade embaixo. QR em vetor (core/qr.py).
+        url_painel = self.d.get("url") or self.URL_SITE
+        sub_fs = 22
+        sub_linhas = simpleSplit("Veja a situação de outros municípios",
+                                 F(FONT_NUM_BOLD), sub_fs, CONTENT_W)
+        sub_h = sub_fs * 0.7 + (len(sub_linhas) - 1) * sub_fs * 0.95
 
-            # Bloco completo = QR + URL + caption. Centralizado vertical no espaço útil.
-            URL_GAP = 22
-            CAP_GAP = 18
-            block_h = QR_SIZE + URL_GAP + CAP_GAP
-            avail_h = y - 60
-            block_top = 60 + (avail_h + block_h) / 2
+        TXT_H = 36         # URL + legenda abaixo do QR
+        ENTRE = 26         # do fim do 1º bloco ao topo do subtítulo
+        SUB_GAP = 14       # da base do subtítulo ao topo do 2º QR
+        FOLGA_MIN = 8
+        piso = SAFE_BOTTOM + 4
+        livre = y - piso
+        fixo = 2 * TXT_H + ENTRE + sub_h + SUB_GAP
+        lado_qr = min(QR_SIZE, (livre - fixo - 2 * FOLGA_MIN) / 2)
+        topo = y - (livre - fixo - 2 * lado_qr) / 2
 
-            qr_y = block_top - QR_SIZE
-            qr_x = (self.W - QR_SIZE) / 2
-            c.drawImage(ImageReader(buf), qr_x, qr_y,
-                        width=QR_SIZE, height=QR_SIZE)
-
-            # URL e legenda abaixo do QR
+        def bloco_qr(url: str, topo_qr: float) -> float:
+            qr_y = topo_qr - lado_qr
+            draw_qr(c, url, (self.W - lado_qr) / 2, qr_y, lado_qr, cor=QR_FILL_COLOR)
+            url_fs = 14
+            while c.stringWidth(url, F(FONT_NUM_BOLD), url_fs) > CONTENT_W and url_fs > 9:
+                url_fs -= 0.5
             c.setFillColor(BLUE_DARK)
-            c.setFont(F(FONT_NUM_BOLD), 14)
-            c.drawCentredString(self.W / 2, qr_y - URL_GAP + 4, url)
-
+            c.setFont(F(FONT_NUM_BOLD), url_fs)
+            c.drawCentredString(self.W / 2, qr_y - 18, url)
             c.setFillColor(MUTED)
             c.setFont(F(FONT_TEXTO), 8.5)
-            c.drawCentredString(self.W / 2, qr_y - URL_GAP - CAP_GAP + 6,
+            c.drawCentredString(self.W / 2, qr_y - 34,
                                 "Aponte a câmera do celular para o QR Code.")
-        except ImportError:
-            pass
+            return qr_y - TXT_H
+
+        y = bloco_qr(url_painel, topo) - ENTRE
+        draw_titulo(c, "\n".join(sub_linhas), x, y - sub_fs * 0.7, size=sub_fs)
+        bloco_qr(self.URL_OUTROS_MUNICIPIOS, y - sub_h - SUB_GAP)
 
     # ─── 9. Última página ───────────────────────────────────────────────────
 
@@ -2682,10 +2904,15 @@ class FolhetoIFEM(FolhetoFNP):
         # Reduzido a 90% da altura disponível para deixar respiro vertical e
         # garantir que a UF (canto inferior esquerdo) e a legenda (canto
         # inferior direito) caibam sobrepostas sem invadir a área central.
+        # Os PNGs saem de tools/gerar_mapas.py (desenhados a partir dos dados,
+        # em alta resolução). A proporção vem do arquivo: estava escrita à mão
+        # e deixaria de valer na primeira regeneração.
+        from PIL import Image as _PILImg
         mapa_path = ROOT_DIR / "data" / "ifem" / "mapa_IFEM.png"
         map_x = map_y = map_w = map_h = None
         if mapa_path.exists():
-            ratio_wh = 749 / 766  # w/h do mapa_IFEM.png
+            with _PILImg.open(mapa_path) as _im:
+                ratio_wh = _im.width / _im.height
             target_h = avail_h * 0.92
             map_h = target_h
             map_w = map_h * ratio_wh
@@ -2709,18 +2936,19 @@ class FolhetoIFEM(FolhetoFNP):
                 uf_path = cand
                 break
         if uf_path:
-            from PIL import Image as _PILImg
             with _PILImg.open(uf_path) as _im:
                 uf_ow, uf_oh = _im.size
             ratio_uf = uf_ow / uf_oh
 
             # Dimensões do quadro: largura fixa, altura calculada da imagem +
-            # cabeçalho do título.
+            # cabeçalho do título. Estado alongado (TO, ES, PI) tem a altura
+            # limitada e a silhueta encolhe, centrada: de largura cheia, o
+            # quadro de TO subiria 160pt sobre o mapa do país.
             box_w = avail_w * 0.32
             pad   = 6
             header_h = 18
             img_w_fit = box_w - 2 * pad
-            img_h_fit = img_w_fit / ratio_uf
+            img_h_fit = min(img_w_fit / ratio_uf, img_w_fit * 1.25)
             box_h = header_h + img_h_fit + 2 * pad
 
             box_x = x
@@ -2748,23 +2976,71 @@ class FolhetoIFEM(FolhetoFNP):
                         preserveAspectRatio=True, mask="auto")
 
         # Legenda no CANTO INFERIOR DIREITO do mapa do Brasil.
-        legenda_path = ROOT_DIR / "data" / "ifem" / "legenda_mapa.png"
-        if legenda_path.exists() and map_x is not None:
-            leg_orig_w, leg_orig_h = 188, 255
-            leg_h = 120
-            leg_w = leg_h * (leg_orig_w / leg_orig_h)
-            leg_x = x + avail_w - leg_w
-            leg_y = area_bottom
-            c.drawImage(cached_image(legenda_path), leg_x, leg_y,
-                        width=leg_w, height=leg_h,
-                        preserveAspectRatio=True, mask="auto")
+        if map_x is not None:
+            self._legenda_mapa(c, x + avail_w, area_bottom, map_w)
+
+    def _legenda_mapa(self, c, x_dir, y_base, map_w):
+        """Legenda do mapa em vetor, num quadro de fundo chapado igual ao do
+        estado. Era um PNG recortado do site, com o mapa aparecendo por trás.
+
+        As cores e os raios vêm de `ifem_mapa.py`, o mesmo módulo que desenhou
+        o mapa: a bolinha de "> 500 mil" da legenda tem o tamanho que ela tem
+        no mapa impresso.
+        """
+        W, pad, lh = 92, 7, 11
+        raios = [(rotulo, frac * map_w) for _, frac, rotulo in FAIXAS_POP]
+        alturas_pop = [max(lh, 2 * r + 3) for _, r in raios]
+        h = pad + 12 + 5 * lh + 7 + 12 + sum(alturas_pop) + pad - 2
+
+        bx, by = x_dir - W, y_base
+        c.setFillColor(WHITE)
+        c.setStrokeColor(RULE)
+        c.setLineWidth(0.6)
+        c.roundRect(bx, by, W, h, 4, fill=1, stroke=1)
+
+        def titulo(texto, y):
+            c.setFillColor(BLUE_DARK)
+            c.setFont(F(FONT_TEXTO_SEMIBOLD), 8.5)
+            c.drawString(bx + pad, y, texto)
+
+        def bolinha(cx, cy, r, cor):
+            c.setFillColor(cor)
+            c.setStrokeColor(WHITE)
+            c.setLineWidth(0.6)
+            c.circle(cx, cy, r, fill=1, stroke=1)
+
+        def rotulo(texto, x0, y):
+            c.setFillColor(INK)
+            c.setFont(F(FONT_TEXTO), 7.5)
+            c.drawString(x0, y, texto)
+
+        y = by + h - pad - 8
+        titulo("Quintil", y)
+        y -= 4
+        for i, cor in enumerate(FNP_QUINTIS):
+            meio = y - lh / 2 - i * lh
+            bolinha(bx + pad + 4, meio, 3.4, cor)
+            rotulo(f"{i + 1}º quintil", bx + pad + 13, meio - 2.6)
+        y -= 5 * lh + 7 + 8
+        titulo("Faixa populacional", y)
+        y -= 4
+        r_max = raios[-1][1]
+        for (texto, r), alt in zip(raios, alturas_pop):
+            meio = y - alt / 2
+            bolinha(bx + pad + r_max, meio, r, MUTED)
+            rotulo(texto, bx + pad + 2 * r_max + 6, meio - 2.6)
+            y -= alt
 
     def _pag_ultima(self, c, n):
         """Última página padrão FNP — verso do folheto (impressão fechada)."""
-        url = self.d.get("url") or "https://ifem.onrender.com"
+        url = self.d.get("url") or self.URL_SITE
         draw_ultima_padrao(c, self.W, self.H, n,
                            url=url, seed=self._seed(),
                            lado=self._lado_pagina(n))
+
+    def _pag_arte(self, c, n):
+        """Página de arte que completa o total par (ver construir_paginas)."""
+        draw_arte_complemento(c, self.W, self.H)
 
     # ─── 14. Risco climático: o tema e o panorama nacional ──────────────────
 
@@ -3040,7 +3316,7 @@ class FolhetoIFEM(FolhetoFNP):
             c.drawString(x + COL_ROTULO + 8, y_top - 8.5, "SUPERA")
             c.setFillColor(BLUE_LIGHT)
             c.setFont(F(FONT_TEXTO), 5.6)
-            c.drawString(x + COL_ROTULO + 8, y_top - 16, "% dos municípios do país")
+            c.drawString(x + COL_ROTULO + 8, y_top - 16, "% dos que têm a receita")
             c.setFillColor(WHITE)
             c.setFont(F(FONT_NUM_SEMIBOLD), 7.2)
             c.drawRightString(x + COL_ROTULO + COL_MUNI - 8, y_top - 8.5, "MUNICÍPIO")
@@ -3174,21 +3450,29 @@ class FolhetoIFEM(FolhetoFNP):
         y -= 12
         draw_eyebrow(c, "De onde vem a receita", x, y)
         y = self._nota_tabela(c, x, y - 11,
-                              "A barra e o % mostram quanto dos municípios do país este "
-                              "supera naquela rubrica: vermelho supera poucos, verde supera muitos.")
+                              "A barra e o % comparam o município com os que também têm "
+                              "aquela receita no país: vermelho supera poucos, verde supera "
+                              "muitos. As médias seguem a mesma regra.")
         y -= 10
         y = self._head_tabela(c, x, y, "RUBRICA", "por habitante")
-        for i, linha in enumerate(self._linhas_n12()):
+        linhas = self._linhas_n12()
+        RESPIRO = 3             # entre as 4 rubricas principais
+        respiros = RESPIRO * (sum(l[0] == 0 for l in linhas) - 1)
+        altura = sum(self.ALT_LINHA_N12[l[0]] for l in linhas)
+        # Quem tem todas as rubricas (Brasília, Ijuí) passava do rodapé: a tabela
+        # encolhe só o que falta para fechar acima de SAFE_BOTTOM.
+        escala = min(1, (y - SAFE_BOTTOM - respiros) / altura)
+        for i, linha in enumerate(linhas):
             if linha[0] == 0 and i > 0:
-                y -= 3          # respiro entre as 4 rubricas principais
-            y = self._linha_receita(c, x, y, linha)
+                y -= RESPIRO
+            y = self._linha_receita(c, x, y, linha, escala)
         self._fechar_tabela(c, x, y, lado)
 
-    def _linha_receita(self, c, x, y_top, linha) -> float:
+    ALT_LINHA_N12 = (20.5, 18.5)        # rubrica principal, sub-rubrica
+
+    def _linha_receita(self, c, x, y_top, linha, escala=1) -> float:
         nivel, rubrica, per_capita, pct, m_uf, m_nac = linha
-        # 20.5/18.5: medido no pior caso do recorte (4 rubricas + 13 sub —
-        # SP, Ijuí, Brasília), que precisa fechar acima de SAFE_BOTTOM no A5.
-        row_h = 20.5 if nivel == 0 else 18.5
+        row_h = self.ALT_LINHA_N12[nivel] * escala
         y_bot = y_top - row_h
         cor = _cor_supera(pct)
 
@@ -3220,7 +3504,7 @@ class FolhetoIFEM(FolhetoFNP):
                           _reais(per_capita, em_mil),
                           11 if nivel == 0 else 9.5, 7 if nivel == 0 else 5)
         self._caixas(c, x, y_top, row_h, m_uf, m_nac, em_mil,
-                     7.5 if nivel == 0 else 7, 17)
+                     7.5 if nivel == 0 else 7, 17 * escala)
         return y_bot
 
     def _barra_valor(self, c, x, y_top, row_h, frac_pct, cor, texto, fs_num, bar_h):

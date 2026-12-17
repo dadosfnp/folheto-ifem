@@ -73,7 +73,7 @@ Numeração com lettermark `ifem` em letras modulares no rodapé do stripe.
 | 05 | Detalhamento + Ranking| dir   | `estrutura_receita_detalhada.nivel_2_categorias`, `receita_corrente.ranking_por_per_capita` |
 | 06 | Síntese Fiscal 2000–24| esq   | `sintese_fiscal_2000_2024`, `posicao_historica`             |
 | 07 | Metodologia           | dir   | `_metodologia.json` (resumo, topicos)                       |
-| 08 | Conheça o IFEM (QR)   | esq   | URL pública (default `https://ifem.onrender.com`)           |
+| 08 | Conheça o IFEM (QR)   | esq   | URL pública (default `https://ifem.fnp.org.br`)             |
 | 09 | Última (padrão FNP)   | dir   | identidade visual pura (grid modular + FNP)                 |
 
 ## JSON por município
@@ -254,6 +254,6 @@ o lote — igual ao `_problema.json`. A versão do repo vence a que vier de expo
 - **Title case BR**: tema aplica em `identificacao.municipio` ("Rio De Janeiro" → "Rio de Janeiro").
 - **Porte chip**: `_PORTE_CURTO` em `temas/ifem.py` mapeia strings longas pra chips curtos. Fallback usa primeira palavra.
 - **Seed do padrão decorativo**: `cod_ibge % 100_000`. Mesmo município = mesmo desenho.
-- **URL do QR**: se o JSON do município trouxer `url`, prevalece. Senão usa `https://ifem.onrender.com`.
+- **URL do QR**: se o JSON do município trouxer `url`, prevalece. Senão usa `https://ifem.fnp.org.br`.
 - **Vírgula decimal**: formato BR (`78,4%`) em texto narrativo. Tabelas seguem o que vier da fonte.
 - **Lettermark "ifem"**: desenhado em letras modulares (do alfabeto FNP) no rodapé do stripe de toda página interna (2-8). Capa e última usam só número.

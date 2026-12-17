@@ -29,7 +29,7 @@ marcadas com ⚠️ — são silenciosas: o PDF sai, só sai **errado**.
 de degradação silenciosa — fonte faltando, companheiro faltando, risco faltando,
 município faltando. Nenhum deles derruba o gerador. Rode
 `python tools/verificar_arte.py output/`, confira se `output/` tem 424 PDFs e se
-um folheto qualquer tem 14 ou 15 páginas (12 significa que o risco climático não
+um folheto qualquer tem 16 páginas, sempre par (14 significa que o risco climático não
 entrou).
 
 ---
@@ -155,6 +155,8 @@ no código. Para virar o ano:
 2. Atualize `ANO_REF` no `.env`
 3. `python tools/planilhas_para_json.py --todos`
 4. `python tools/recalcular_problema.py --aplicar` (números da página "O Problema")
+5. `python tools/gerar_mapas.py` (mapas da página "Os Municípios no IFEM": as cores
+   são os quintis do ano)
 
 As **chaves** dos JSONs mantêm o sufixo `_2024` (`sintese_fiscal_2000_2024`,
 `posicao_historica.ano_2024`) mesmo com dados mais novos — é contrato interno
@@ -315,6 +317,24 @@ gh pr merge --merge --delete-branch
 > **Esse último passo não é opcional.** A release nova não muda nada sozinha: enquanto o
 > `folhetos.json` da `main` apontar para a tag antiga, a landing continua
 > entregando os PDFs velhos.
+
+### Lote em outra pasta
+
+Os dois scripts leem `output/` e `export_folheto/` por padrão. Para publicar um lote
+guardado em outra pasta, troque os passos 3 e 4:
+
+```powershell
+# confere antes: com -DryRun nada é enviado
+.\tools\publicar_release.ps1 -Tag v8 -Pasta "output/Acima de 80 mil" -DryRun
+.\tools\publicar_release.ps1 -Tag v8 -Pasta "output/Acima de 80 mil" -Titulo "Folhetos IFEM 2025"
+
+python tools/build_site.py --release-tag v8 `
+  --pdfs "output/Acima de 80 mil" --dados data/ifem/dados-ifem/acima_80_mil
+```
+
+`--pdfs` e `--dados` andam juntos: ranking e quintil da landing saem dos dados, e
+precisam ser os mesmos que geraram os PDFs. O aviso `PDF(s) sem dado` indica pastas
+de lotes diferentes.
 
 ### Conferir que subiu
 

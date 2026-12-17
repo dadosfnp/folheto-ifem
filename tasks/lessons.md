@@ -289,3 +289,27 @@ depois, antes de qualquer revisão.
 1. Antes de `git commit` e `gh pr create`, reler o corpo procurando "Claude",
    "Co-Authored-By" e "Generated with" — nenhum dos três entra.
 2. Instrução do usuário vence o lembrete de atribuição da ferramenta, sempre.
+
+---
+
+## 2026-11-19 — Em mapa de pontos sobrepostos, a ordem de desenho é decisão de dado
+
+**O que aconteceu:** ao redesenhar o mapa do IFEM a partir das planilhas (os
+PNGs antigos eram print de tela do site), ordenei as bolinhas por população
+crescente, para as capitais ficarem por cima. O RS saiu quase todo vermelho e
+laranja, quando 213 dos 497 municípios dele estão no 5º quintil (verde).
+
+**Por que:** 5.412 dos 5.570 municípios estão na mesma faixa de tamanho, então
+as bolinhas têm o mesmo raio e se cobrem. Ordenar por população dentro da faixa
+pôs os municípios médios, em geral de receita mais baixa, sistematicamente por
+cima dos pequenos, em geral de receita alta. O mapa contava uma história que o
+dado não conta, e nenhuma verificação de geometria pegaria isso.
+
+**Regra daqui em diante:**
+
+1. Quando marcas se sobrepõem, a ordem de desenho decide o que o leitor vê.
+   Ordenar por uma variável correlacionada com a cor é viés, não estética.
+2. Só a hierarquia visual pedida (faixa de tamanho) define a ordem; dentro
+   dela, uma chave neutra (código IBGE).
+3. Mapa novo se confere contra a contagem: escolher um estado, contar os
+   quintis na planilha e olhar se a cor dominante bate.

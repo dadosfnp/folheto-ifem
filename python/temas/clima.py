@@ -22,8 +22,9 @@ from .ifem import FolhetoIFEM
 # Posição real do spread dentro do folheto completo. Preview fora dessas
 # posições sairia com o stripe na borda errada — as páginas são um par
 # (esquerda/direita) e só se leem abertas em (par, ímpar).
-# Com 1 ou 2 páginas de nível 3, `FolhetoIFEM.construir_paginas` sempre põe o
-# spread em 10-11 (a metodologia é quem acerta a paridade).
+# Com 1 página de nível 3 (423 dos 424 do recorte), `FolhetoIFEM.construir_paginas`
+# põe o spread em 10-11; com 2, em 12-13. Em ambos começa em página par (a
+# metodologia é quem acerta a paridade), então o stripe sai do lado certo.
 PAGINA_PANORAMA = 10
 PAGINA_MUNICIPIO = 11
 

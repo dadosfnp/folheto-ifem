@@ -19,15 +19,19 @@ precisa de banco ou de rede.
 Os nomes de município, UF e região vêm de `populacao.xlsx`, casados por
 `cod_ibge`. A planilha do AdaptaBrasil só traz o código.
 
+O quintil e o decil vêm de `receitas_correntes_<ano>.xlsx`, a mesma planilha das
+outras páginas. A do AdaptaBrasil também tem essas colunas, mas é uma cópia que
+não acompanha as atualizações da base (parou em 5.440 municípios).
+
 ## Cobertura
 
 | | |
 |---|---|
 | Municípios na planilha | 5.570 |
-| Com quintil do IFEM | 5.440 |
-| Sem quintil do IFEM | 130 |
+| Com quintil do IFEM | 5.479 |
+| Sem quintil do IFEM | 91 |
 
-Os 130 sem quintil ficam **fora do gráfico** da página de panorama (não há
+Os 91 sem quintil ficam **fora do gráfico** da página de panorama (não há
 coluna onde empilhá-los) mas **dentro** de todos os outros números — média
 nacional, distribuição por classe, rankings. O total excluído é impresso na
 legenda do gráfico, e sai no JSON em `municipios_sem_quintil_ifem`.
@@ -74,8 +78,12 @@ A planilha traz o índice contínuo de 0 a 1, sem a classe. O corte é em faixas
 **Como o corte foi confirmado:** reclassificando a planilha com essas faixas e
 cruzando com a coluna `quintil` chega-se célula a célula à mesma tabela que o
 painel do IFEM publica — 1º quintil com 207 / 593 / 258 / 30 / 0, 5º quintil com
-10 / 118 / 417 / 514 / 29, todos os quintis com exatamente 1.088 municípios. É
-essa tabela que a página de panorama desenha.
+10 / 118 / 417 / 514 / 29, todos os quintis com exatamente 1.088 municípios.
+
+A página de panorama desenha a mesma tabela com o quintil atual, de 5.479
+municípios: 1º quintil com 208 / 599 / 258 / 31 / 0, 5º quintil com
+10 / 118 / 419 / 519 / 29. A diferença para o painel é a base do quintil, não o
+corte das classes.
 
 ## Escala invertida em relação ao IFEM
 
