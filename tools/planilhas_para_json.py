@@ -292,7 +292,7 @@ def rank(curr, total):
 
 # Casas decimais dos valores derivados. Quem arredonda para ler é a página: com 2
 # casas aqui, o folheto arredondava duas vezes e 8,547 virava 8,55 e depois 8,6.
-CASAS = 6
+CASAS = 10
 
 
 def delta_pct(novo, antigo):
@@ -460,7 +460,9 @@ def computar_percentis(base: pd.DataFrame, percentis_planilha: dict) -> dict:
             continue
         for cod in sub["cod_ibge"]:
             pct = percentis_planilha.get(cod, {}).get(col)
-            if pct is None:
+            # A planilha usa -1 quando o município é o único com a receita (ICMS,
+            # IPVA e FPE no Distrito Federal): não há com quem comparar.
+            if pct is None or pct < 0:
                 continue
             resultado.setdefault(cod, {})[field] = {"supera_pct": int(pct), "total": total}
     return resultado
