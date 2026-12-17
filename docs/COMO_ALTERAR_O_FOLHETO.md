@@ -53,13 +53,14 @@ das páginas é montada em `construir_paginas()`.
 | Página | Método | O que tem |
 |---|---|---|
 | 1 | `_pag_capa` | capa: mapa, nome do município, marca |
-| 2 | `_pag_problema` | "O Problema" — texto editorial + números |
-| 3 | `_pag_sintese` | Síntese Fiscal 2000→hoje |
-| 4 | `_pag_variacoes` | gráficos de receita e população |
-| 5 | `_pag_resumo` | KPIs e rankings do município |
-| 6 | `_pag_estrutura` | pizza: composição da receita em % |
-| 7 | `_pag_receita_n12` | tabela de rubricas, níveis 1 e 2 |
-| 8+ | `_pag_receita_n3` | tabela nível 3 (1 ou 2 páginas, conforme o município) |
+| 2 | `_pag_resumo_fiscal` | "Resumo do Financiamento do Município": quintil, transferências e arrecadação própria, em texto |
+| 3 | `_pag_problema` | "O Problema" — texto editorial + números |
+| 4 | `_pag_sintese` | Síntese Fiscal 2000→hoje |
+| 5 | `_pag_variacoes` | gráficos de receita e população |
+| 6 | `_pag_resumo` | KPIs e rankings do município |
+| 7 | `_pag_estrutura` | pizza: composição da receita em % |
+| 8 | `_pag_receita_n12` | tabela de rubricas, níveis 1 e 2 |
+| 9+ | `_pag_receita_n3` | tabela nível 3 (1 ou 2 páginas, conforme o município) |
 | — | `_pag_metodologia` | metodologia (peça móvel: acerta a paridade) |
 | — | `_pag_risco_panorama` | Risco Climático: panorama nacional |
 | — | `_pag_risco_municipio` | Risco Climático: as 12 notas do município |
@@ -75,7 +76,8 @@ das páginas é montada em `construir_paginas()`.
 >
 > **Por que existe a página de arte:** o folheto é impresso frente e verso, então
 > o total tem que ser par e o verso tem que ser a última página. Quando a conta
-> dá ímpar (hoje, quem tem 2 páginas de nível 3), `_pag_arte` entra logo antes
+> dá ímpar (desde a página de Resumo Fiscal, quem tem 1 página de nível 3, ou
+> seja, quase todos), `_pag_arte` entra logo antes
 > do verso. Ela fica no fim, e não no miolo, para não deslocar o spread de risco.
 
 ---
@@ -91,6 +93,32 @@ tocar em código:
 |---|---|
 | [`data/ifem/_problema.json`](../data/ifem/_problema.json) | toda a página "O Problema" |
 | [`data/ifem/_metodologia.json`](../data/ifem/_metodologia.json) | a página de metodologia |
+
+### Texto do Resumo Fiscal (página 2)
+
+As frases da página 2 não vêm de JSON: são montadas por regra, município a
+município, em [`python/temas/ifem_resumo.py`](../python/temas/ifem_resumo.py).
+É a porta para Python do script R de textos fiscais (quintil de receita e
+análise de transferências). Os limiares (percentil 50 das transferências e da
+União, 60 dos Estados, 40/60 da Cosip, 50/60 dos impostos) estão no próprio
+código, junto de cada frase.
+
+O módulo não desenha nada, então dá para conferir o texto de qualquer município
+sem gerar PDF:
+
+```powershell
+$env:PYTHONIOENCODING="utf-8"
+python -c "import sys,json; sys.path.insert(0,'python'); from temas.ifem_resumo import blocos_resumo_fiscal as b; d=json.load(open('data/ifem/dados-ifem/export_folheto/3304557_rio-de-janeiro-rj.json',encoding='utf-8')); d['_medias_receitas']=json.load(open('data/ifem/dados-ifem/export_folheto/_medias_receitas.json',encoding='utf-8')); [print(x.titulo,'|',x.texto,'\n') for x in b(d,'Rio de Janeiro','RJ')]"
+```
+
+Trecho entre `**` sai em negrito azul (o destaque da página de Síntese): é
+assim que o quintil, os valores por habitante e as comparações com os outros
+municípios se destacam. Para destacar outra coisa, é só envolver o trecho em
+`**` dentro da frase em `ifem_resumo.py`.
+
+A página usa o maior corpo de texto que faz os três blocos caberem (10 a 8,5pt).
+Frase nova deixa o texto mais longo: depois de mexer, gere São José dos Campos
+(`3549904`), que é o texto mais longo do recorte.
 
 Depois de editar, sincronize para o lote:
 
@@ -276,7 +304,7 @@ python tools/verificar_arte.py output/
 # 3. Nenhum travessão no texto impresso
 python tools/verificar_texto.py output/
 
-# 4. Contagem de páginas plausível (14 ou 16, sempre par; 12 = risco climático não entrou)
+# 4. Contagem de páginas plausível (16, sempre par; 14 = risco climático não entrou)
 python -c "import fitz,glob; p=glob.glob('output/*.pdf')[0]; print(len(fitz.open(p)),'paginas')"
 ```
 
@@ -292,7 +320,7 @@ Nenhuma delas derruba o gerador. O PDF sai, abre normalmente, e está errado.
 | Sintoma | Causa | Conserto |
 |---|---|---|
 | Tipografia diferente da oficial | `fonts/*.ttf` ausentes | `python tools/baixar_fontes.py` |
-| Folheto com 12 páginas | bloco `risco_climatico` ausente | `python tools/adapta_para_json.py --injetar --todos` |
+| Folheto com 14 páginas | bloco `risco_climatico` ausente | `python tools/adapta_para_json.py --injetar --todos` |
 | Página "O Problema" ou "Metodologia" vazia | companheiro editorial ausente no lote | `python tools/planilhas_para_json.py --todos` |
 | Município não aparece no lote | não declarou receita no ano | `python tools/gerar_sem_declaracao.py` |
 | Última linha da tabela sumiu | arte do rodapé por cima | `python tools/verificar_arte.py output/` |

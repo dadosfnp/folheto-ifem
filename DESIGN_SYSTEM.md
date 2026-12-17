@@ -90,6 +90,7 @@ curtos, o separador da casa é o ponto médio (`·`), como no cabeçalho e no ro
 - **Largura de conteúdo:** 14,8 cm − stripe − 2×margem = 340pt (≈ 12 cm).
 - **Tudo deriva de `PAGE_W`/`PAGE_H`/`CONTENT_W`** (`python/core/tokens.py`). Coordenada absoluta em pt dentro de um tema é bug esperando a próxima troca de formato.
 - **Artes quadradas** (capa, verso) não são esticadas: entram por recorte (`draw_recorte`) ou, no caso da grade do verso, redesenhadas em vetor com o alfabeto modular.
+- **Resolução de impressão:** imagem raster sai a **300 dpi ou mais** no tamanho impresso; contorno, traço e texto são sempre vetor. A capa segue isso: o mosaico tem recorte e contorno de cada peça em vetor (geometria medida por `tools/gerar_capa_hd.py`) e só as fotos são raster (~400 dpi). As fotos vêm de uma arte de 1018 px ampliada: não mostram pixel, mas a nitidez é a da arte. Foto mais nítida, só com a arte original em resolução maior.
 - **Cabeçalho:** texto pequeno em `MUTED`, 7pt, caixa alta — ex.: `"COSIP · O FUTURO NO RIO DE JANEIRO/RJ"`.
 - **Rodapé:** label da seção à esquerda + mini-logo FNP à direita.
 
@@ -177,7 +178,9 @@ lerem como um sistema só, e não como três tabelas parecidas.
 ### 5.10 Decoração de rodapé (alfabeto modular)
 
 Três faixas, da mais alta para a mais fina: `arte2` (592×216), `arte1` (591×108)
-e `arte0` (437×39), todas em `assets/padroes/`. Quem desenha é
+e `arte0` (437×39). São **vetor**, desenhadas por `python/core/artes.py`, e por
+isso não perdem definição na impressão; os PNGs de `assets/padroes/` ficaram só
+como referência do desenho. Quem escolhe a faixa e a posição é
 `_decorar_rodape(c, lado, y_max, …)`.
 
 **A regra é uma só: a arte nunca cruza `y_max`**, o Y onde o conteúdo da página
@@ -195,7 +198,10 @@ A escolha desce a lista a partir da arte pedida, nunca sobe:
 | nem isso | tenta a próxima faixa mais fina |
 | nenhuma serve (ou sobram < 20pt) | **não desenha nada** |
 
-Verificação objetiva no PDF gerado: `python tools/verificar_arte.py output/`.
+Verificação objetiva no PDF gerado: `python tools/verificar_arte.py output/`. Ela
+reconhece a arte pelo nome do form (`arte0`, `arte1`, `arte2`): arte nova ou
+renomeada em `core/artes.py` precisa entrar também no verificador, senão ela passa
+sem ser conferida.
 
 ---
 
@@ -251,6 +257,7 @@ Existem duas variantes (ver [`inspiration/`](inspiration/)):
 - [ ] Nenhum travessão (—) no texto do PDF: `python tools/verificar_texto.py output/` sai com 0 falhas.
 - [ ] Nenhuma arte de rodapé cobrindo conteúdo: `python tools/verificar_arte.py output/` sai com 0 falhas.
 - [ ] Total de páginas par e verso (`_pag_ultima`) como última página; ímpar ganha `_pag_arte` antes do verso.
+- [ ] Nenhuma imagem abaixo de 300 dpi no tamanho impresso (medir com `page.get_image_rects` do PyMuPDF: pixels ÷ (pt ÷ 72)).
 - [ ] Stripes alternam corretamente entre páginas pares e ímpares.
 - [ ] Numeração de página em branco aparece em todas as páginas (exceto se o tema pedir capa "limpa").
 - [ ] Toda página interna tem cabeçalho (`IFEM · …` ou `COSIP · …`) e rodapé (label + logo FNP).

@@ -29,7 +29,7 @@ marcadas com ⚠️ — são silenciosas: o PDF sai, só sai **errado**.
 de degradação silenciosa — fonte faltando, companheiro faltando, risco faltando,
 município faltando. Nenhum deles derruba o gerador. Rode
 `python tools/verificar_arte.py output/`, confira se `output/` tem 424 PDFs e se
-um folheto qualquer tem 14 ou 16 páginas, sempre par (12 significa que o risco climático não
+um folheto qualquer tem 16 páginas, sempre par (14 significa que o risco climático não
 entrou).
 
 ---
@@ -155,6 +155,8 @@ no código. Para virar o ano:
 2. Atualize `ANO_REF` no `.env`
 3. `python tools/planilhas_para_json.py --todos`
 4. `python tools/recalcular_problema.py --aplicar` (números da página "O Problema")
+5. `python tools/gerar_mapas.py` (mapas da página "Os Municípios no IFEM": as cores
+   são os quintis do ano)
 
 As **chaves** dos JSONs mantêm o sufixo `_2024` (`sintese_fiscal_2000_2024`,
 `posicao_historica.ano_2024`) mesmo com dados mais novos — é contrato interno

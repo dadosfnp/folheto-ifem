@@ -270,11 +270,16 @@ def draw_caption(c, texto: str, x: float, y: float):
 
 def draw_kpi_box(c, label: str, valor, unidade: str,
                  x: float, y: float, w: float = 110, h: float = 58,
-                 icone=None, upper: bool = True):
+                 icone=None, upper: bool = True, centralizar: bool = False):
     """Card de KPI com borda esquerda azul. Layout: ícone opcional + label no
     topo, valor grande embaixo (alinhado), unidade em fonte menor à direita
     do valor com gap. `icone` deve ser uma função(c, cx, cy, size, cor).
-    `upper` força ou não o label em CAIXA ALTA."""
+    `upper` força ou não o label em CAIXA ALTA.
+
+    `centralizar` centra as duas linhas (ícone + rótulo, valor + unidade) na
+    área à direita da borda azul. Serve ao card largo: com o conteúdo colado à
+    esquerda, metade dele fica vazia e o card parece desalinhado dos vizinhos.
+    """
     c.setFillColor(WHITE)
     c.roundRect(x, y, w, h, CARD_RADIUS, fill=1, stroke=0)
     c.setFillColor(BLUE_MID)
@@ -282,18 +287,10 @@ def draw_kpi_box(c, label: str, valor, unidade: str,
 
     pad_l = 12
     label_y = y + h - 16
-    if icone:
-        icone(c, x + pad_l + 8, label_y + 6, size=15)
-        label_x = x + pad_l + 22
-    else:
-        label_x = x + pad_l
-    c.setFillColor(BLUE_DARK if not upper else MUTED)
     if upper:
-        c.setFont(F(FONT_TEXTO), 8.5)
-        c.drawString(label_x, label_y, label.upper())
+        label_font, label_size, label_txt = F(FONT_TEXTO), 8.5, label.upper()
     else:
-        c.setFont(F(FONT_TEXTO_SEMIBOLD), 10)
-        c.drawString(label_x, label_y, label)
+        label_font, label_size, label_txt = F(FONT_TEXTO_SEMIBOLD), 10, label
 
     valor_str = str(valor)
     # Reduz a fonte do valor automaticamente se passar da largura útil.
@@ -303,16 +300,35 @@ def draw_kpi_box(c, label: str, valor, unidade: str,
     while c.stringWidth(valor_str, valor_font, valor_size) > inner_w and valor_size > 12:
         valor_size -= 1
 
+    # X de partida de cada linha: colado à esquerda, ou centrado na área útil
+    # (do fim da borda azul até a borda direita do card).
+    icone_w = 22 if icone else 0
+    if centralizar:
+        meio = x + 4 + (w - 4) / 2
+        linha1_w = icone_w + c.stringWidth(label_txt, label_font, label_size)
+        linha2_w = c.stringWidth(valor_str, valor_font, valor_size)
+        if unidade:
+            linha2_w += 4 + c.stringWidth(unidade, F(FONT_TEXTO), 9)
+        x1, x2 = meio - linha1_w / 2, meio - linha2_w / 2
+    else:
+        x1 = x2 = x + pad_l
+
+    if icone:
+        icone(c, x1 + 8, label_y + 6, size=15)
+    c.setFillColor(BLUE_DARK if not upper else MUTED)
+    c.setFont(label_font, label_size)
+    c.drawString(x1 + icone_w, label_y, label_txt)
+
     c.setFillColor(BLUE_DARK)
     c.setFont(valor_font, valor_size)
     valor_y = y + 14  # baseline com mais espaço do fundo
-    c.drawString(x + pad_l, valor_y, valor_str)
+    c.drawString(x2, valor_y, valor_str)
 
     if unidade:
         c.setFont(F(FONT_TEXTO), 9)
         c.setFillColor(MUTED)
         c.drawString(
-            x + pad_l + c.stringWidth(valor_str, valor_font, valor_size) + 4,
+            x2 + c.stringWidth(valor_str, valor_font, valor_size) + 4,
             valor_y + 2, unidade,
         )
 
