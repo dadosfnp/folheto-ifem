@@ -134,21 +134,21 @@ Ano de referência: 2025
 
 Lendo planilhas...
   pop     5,570 linhas
-  rec     5,440 linhas
+  rec     5,479 linhas
   rec00   5,305 linhas
-  n1      5,440 linhas
-  n2      5,440 linhas
-  perc0   5,440 linhas
-  perc1   5,440 linhas
-  perc2   5,440 linhas
+  n1      5,479 linhas
+  n2      5,479 linhas
+  perc0   5,479 linhas
+  perc1   5,479 linhas
+  perc2   5,479 linhas
   rm      1,397 municípios com região metropolitana
 
 Base consolidada: 5,570 municípios
-Médias nacionais 2000->2025: receita 316.74% | população 16.04%
+Médias nacionais 2000->2025: receita 344.61% | população 16.41%
 Calculando percentis por rubrica...
-  5,440 municípios com percentis
+  5,479 municípios com percentis
 
-Gerando 5,440 JSONs...
+Gerando 5,479 JSONs...
 
 _problema.json sincronizado a partir de data/ifem/ (versionado)
 
@@ -158,7 +158,7 @@ Gerando _medias_receitas.json...
   43 rubricas | 27 UFs | 8 portes | ano 2025
 
 ------------------------------------------------------------
-Gerados: 5,440 | Erros: 0
+Gerados: 5,479 | Erros: 0
 ```
 
 Isso escreve em `data/ifem/dados-ifem/export_folheto/`:

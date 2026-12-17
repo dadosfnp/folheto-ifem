@@ -227,6 +227,21 @@ def _fmt_total_unidade(v):
     return (f"R$ {int(round(v)):,}".replace(",", "."), "")
 
 
+def _fmt_total_extenso(v):
+    """Valor monetário com a unidade por extenso: 'R$ 8,4 bilhões',
+    'R$ 39,6 milhões', 'R$ 1,8 milhão', 'R$ 52,8 mil'.
+
+    Para listas em que as grandezas se misturam: abreviados, 'mi' e 'mil' um
+    embaixo do outro se confundem, e fixar a unidade em bilhões imprimia
+    'R$ 0,0 bi' em quase todo município."""
+    valor, unidade = _fmt_total_unidade(v)
+    extenso = {"bi": ("bilhão", "bilhões"), "mi": ("milhão", "milhões")}
+    if unidade in extenso:
+        # Em português o plural começa em 2: "1,8 milhão", "2,0 milhões".
+        unidade = extenso[unidade][0 if valor.startswith("R$ 1,") else 1]
+    return f"{valor} {unidade}".strip()
+
+
 def _fmt_pop(v):
     """Formata população em unidade legível:
         ≥ 1 mi  → '6,7 mi'
@@ -1345,7 +1360,7 @@ class FolhetoIFEM(FolhetoFNP):
         cor_grupo = self._cores_estrutura()
         segs = [{"categoria": g["rubrica"],
                  "field":     g.get("field"),
-                 "valor_bi":  g["valor_absoluto"] / 1e9,
+                 "valor":     g["valor_absoluto"],
                  "pct":       100 * g["valor_absoluto"] / total}
                 for g in grupos]
         cores = [cor_grupo.get(s["field"], BLUE) for s in segs]
@@ -1386,7 +1401,7 @@ class FolhetoIFEM(FolhetoFNP):
             c.setFillColor(MUTED)
             c.setFont(F(FONT_TEXTO), 9)
             c.drawString(leg_x + 18 + wp + 6, row_pct_y + 4,
-                         f"R$ {seg['valor_bi']:.1f} bi".replace(".", ","))
+                         _fmt_total_extenso(seg["valor"]))
 
         y -= pie_h + 12
 
@@ -3293,7 +3308,7 @@ class FolhetoIFEM(FolhetoFNP):
             c.drawString(x + COL_ROTULO + 8, y_top - 8.5, "SUPERA")
             c.setFillColor(BLUE_LIGHT)
             c.setFont(F(FONT_TEXTO), 5.6)
-            c.drawString(x + COL_ROTULO + 8, y_top - 16, "% dos municípios do país")
+            c.drawString(x + COL_ROTULO + 8, y_top - 16, "% dos que têm a receita")
             c.setFillColor(WHITE)
             c.setFont(F(FONT_NUM_SEMIBOLD), 7.2)
             c.drawRightString(x + COL_ROTULO + COL_MUNI - 8, y_top - 8.5, "MUNICÍPIO")
@@ -3427,8 +3442,9 @@ class FolhetoIFEM(FolhetoFNP):
         y -= 12
         draw_eyebrow(c, "De onde vem a receita", x, y)
         y = self._nota_tabela(c, x, y - 11,
-                              "A barra e o % mostram quanto dos municípios do país este "
-                              "supera naquela rubrica: vermelho supera poucos, verde supera muitos.")
+                              "A barra e o % comparam o município com os que também têm "
+                              "aquela receita no país: vermelho supera poucos, verde supera "
+                              "muitos. As médias seguem a mesma regra.")
         y -= 10
         y = self._head_tabela(c, x, y, "RUBRICA", "por habitante")
         for i, linha in enumerate(self._linhas_n12()):

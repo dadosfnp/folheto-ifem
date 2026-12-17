@@ -302,8 +302,8 @@ def texto_cosip(cosip: Rubrica, media: float | None) -> str:
              f"desempenho na arrecadação da {nome}, registrando **{v} por habitante**, ")
         if media is not None and cosip.pc > media:
             return t + (f"valor acima da média nacional ({v_media}) e superior ao de "
-                        f"{cosip.pct}% dos municípios do país.")
-        return t + f"valor superior ao de {cosip.pct}% dos municípios do país."
+                        f"{cosip.pct}% dos municípios que arrecadam a Cosip.")
+        return t + f"valor superior ao de {cosip.pct}% dos municípios que arrecadam a Cosip."
     if cosip.pct < 40:
         t = (f"Em relação às Contribuições, observa-se que o município tem um grande "
              f"potencial arrecadatório na {nome}: atualmente, a cidade arrecada "

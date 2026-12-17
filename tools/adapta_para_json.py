@@ -321,8 +321,10 @@ def carregar() -> pd.DataFrame:
     print("Lendo planilhas...")
     ad = ler(PLANILHA)
     pop = ler("populacao.xlsx")
+    rec = ler(f"receitas_correntes_{ANO_REF}.xlsx")
     print(f"  adapta    {len(ad):>6,} linhas")
     print(f"  populacao {len(pop):>6,} linhas")
+    print(f"  receitas  {len(rec):>6,} linhas (quintil e decil do IFEM)")
 
     faltando = [c for c in CAMPOS + [COL_MEDIA] if c not in ad.columns]
     if faltando:
@@ -330,8 +332,14 @@ def carregar() -> pd.DataFrame:
             _erro_planilha_incompleta(PLANILHA, ad.columns)
         sys.exit(f"{PLANILHA} sem as colunas esperadas: {', '.join(faltando)}")
 
-    base = ad.merge(
+    # Quintil e decil vêm da planilha de receitas, a mesma das outras páginas. A
+    # do AdaptaBrasil traz uma cópia que não acompanha as atualizações da base:
+    # com ela, o gráfico de risco usava 5.440 municípios e o resto do folheto, 5.479.
+    base = ad.drop(columns=["quintil", "decil"], errors="ignore").merge(
         pop[["cod_ibge", "nome_muni", "uf", "regiao"]],
+        on="cod_ibge", how="left", validate="one_to_one",
+    ).merge(
+        rec[["cod_ibge", "quintil", "decil"]],
         on="cod_ibge", how="left", validate="one_to_one",
     )
     orfaos = int(base["nome_muni"].isna().sum())

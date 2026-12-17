@@ -148,7 +148,7 @@ lerem como um sistema só, e não como três tabelas parecidas.
 | Coluna | Conteúdo |
 |---|---|
 | Rótulo | rubrica (ou setor + subsetor no risco) |
-| `SUPERA` | percentil escrito **e** a barra, ambos na cor do quintil |
+| `SUPERA` | percentil escrito **e** a barra, ambos na cor do quintil. Compara só com os municípios que têm aquela receita, e o cabeçalho diz isso |
 | Município | o valor, na mesma cor |
 | `MÉDIA` | duas caixas iguais: estado e Brasil, nessa ordem |
 
@@ -160,6 +160,10 @@ lerem como um sistema só, e não como três tabelas parecidas.
   largura zero o leitor lê como dado faltando.
 - A unidade é decidida **por linha**, nunca por célula: com `R$ 1,9 mil` ao lado
   de `R$ 769` o leitor compara 1,9 com 769 e conclui o oposto do que o dado diz.
+- Fora de tabela (legenda da pizza da Estrutura da Receita), cada valor usa a
+  unidade em que se lê, **por extenso**: `R$ 614,3 milhões`, `R$ 52,8 mil`
+  (`_fmt_total_extenso`). Nunca fixar a unidade: em bilhões, 97% dos municípios
+  imprimiam pelo menos um `R$ 0,0 bi`.
 - Estado antes do Brasil. O prefeito se compara primeiro com os vizinhos.
 - O que sobra de página abaixo da tabela recebe o alfabeto modular
   (`_decorar_rodape`), nunca branco solto. **Mas conteúdo vence decoração:**
@@ -258,6 +262,7 @@ Existem duas variantes (ver [`inspiration/`](inspiration/)):
 - [ ] Nenhuma arte de rodapé cobrindo conteúdo: `python tools/verificar_arte.py output/` sai com 0 falhas.
 - [ ] Total de páginas par e verso (`_pag_ultima`) como última página; ímpar ganha `_pag_arte` antes do verso.
 - [ ] Nenhuma imagem abaixo de 300 dpi no tamanho impresso (medir com `page.get_image_rects` do PyMuPDF: pixels ÷ (pt ÷ 72)).
+- [ ] Nenhum valor arredondado para zero (`R$ 0,0 bi`, `R$ 0,0 mi`) quando o dado existe.
 - [ ] Stripes alternam corretamente entre páginas pares e ímpares.
 - [ ] Numeração de página em branco aparece em todas as páginas (exceto se o tema pedir capa "limpa").
 - [ ] Toda página interna tem cabeçalho (`IFEM · …` ou `COSIP · …`) e rodapé (label + logo FNP).

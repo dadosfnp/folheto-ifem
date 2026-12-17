@@ -39,61 +39,61 @@
   "por_quintil_ifem": [
     {
       "quintil": 1,
-      "total": 1088,
+      "total": 1096,
       "classes": {
-        "Muito alto": 207,
-        "Alto": 593,
+        "Muito alto": 208,
+        "Alto": 599,
         "Médio": 258,
-        "Baixo": 30,
+        "Baixo": 31,
         "Muito baixo": 0
       }
     },
     {
       "quintil": 2,
-      "total": 1088,
+      "total": 1096,
       "classes": {
-        "Muito alto": 91,
-        "Alto": 520,
-        "Médio": 426,
-        "Baixo": 51,
+        "Muito alto": 89,
+        "Alto": 522,
+        "Médio": 433,
+        "Baixo": 52,
         "Muito baixo": 0
       }
     },
     {
       "quintil": 3,
-      "total": 1088,
+      "total": 1096,
       "classes": {
         "Muito alto": 44,
-        "Alto": 428,
-        "Médio": 478,
-        "Baixo": 136,
+        "Alto": 434,
+        "Médio": 476,
+        "Baixo": 140,
         "Muito baixo": 2
       }
     },
     {
       "quintil": 4,
-      "total": 1088,
+      "total": 1096,
       "classes": {
         "Muito alto": 22,
-        "Alto": 245,
-        "Médio": 572,
-        "Baixo": 245,
+        "Alto": 243,
+        "Médio": 579,
+        "Baixo": 248,
         "Muito baixo": 4
       }
     },
     {
       "quintil": 5,
-      "total": 1088,
+      "total": 1095,
       "classes": {
         "Muito alto": 10,
         "Alto": 118,
-        "Médio": 417,
-        "Baixo": 514,
+        "Médio": 419,
+        "Baixo": 519,
         "Muito baixo": 29
       }
     }
   ],
-  "municipios_sem_quintil_ifem": 130,
+  "municipios_sem_quintil_ifem": 91,
   "indicadores": [
     {
       "campo": "bio_int_bio",
