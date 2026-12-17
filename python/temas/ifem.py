@@ -138,16 +138,24 @@ def _reais(v, em_mil=False, cifrao=True):
 
     A unidade e decidida por LINHA, nunca por celula: com "1,9 mil" ao lado de
     "769" o leitor compara 1,9 com 769 e conclui o oposto do que o dado diz.
+
+    Valor que uma casa arredondaria para zero ganha a segunda ("R$ 0,03"): a
+    linha só existe porque o município tem a receita, e "R$ 0,0" diria que não.
     """
     if v is None:
         return "n/d"
-    if em_mil:
-        txt = f"{v/1000:.1f}".replace(".", ",") + " mil"
-    elif v >= 10:
+    menor = ""
+    if v >= 10 and not em_mil:
         txt = _fmt_int(v)
     else:
-        txt = f"{v:.1f}".replace(".", ",")
-    return f"R$ {txt}" if cifrao else txt
+        n = v / 1000 if em_mil else v
+        casas = 1
+        if n > 0 and round(n, 1) == 0:
+            casas = 2
+            if round(n, 2) == 0:
+                menor, n = "< ", 0.01
+        txt = _br(n, casas) + (" mil" if em_mil else "")
+    return f"{menor}R$ {txt}" if cifrao else f"{menor}{txt}"
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -3447,17 +3455,24 @@ class FolhetoIFEM(FolhetoFNP):
                               "muitos. As médias seguem a mesma regra.")
         y -= 10
         y = self._head_tabela(c, x, y, "RUBRICA", "por habitante")
-        for i, linha in enumerate(self._linhas_n12()):
+        linhas = self._linhas_n12()
+        RESPIRO = 3             # entre as 4 rubricas principais
+        respiros = RESPIRO * (sum(l[0] == 0 for l in linhas) - 1)
+        altura = sum(self.ALT_LINHA_N12[l[0]] for l in linhas)
+        # Quem tem todas as rubricas (Brasília, Ijuí) passava do rodapé: a tabela
+        # encolhe só o que falta para fechar acima de SAFE_BOTTOM.
+        escala = min(1, (y - SAFE_BOTTOM - respiros) / altura)
+        for i, linha in enumerate(linhas):
             if linha[0] == 0 and i > 0:
-                y -= 3          # respiro entre as 4 rubricas principais
-            y = self._linha_receita(c, x, y, linha)
+                y -= RESPIRO
+            y = self._linha_receita(c, x, y, linha, escala)
         self._fechar_tabela(c, x, y, lado)
 
-    def _linha_receita(self, c, x, y_top, linha) -> float:
+    ALT_LINHA_N12 = (20.5, 18.5)        # rubrica principal, sub-rubrica
+
+    def _linha_receita(self, c, x, y_top, linha, escala=1) -> float:
         nivel, rubrica, per_capita, pct, m_uf, m_nac = linha
-        # 20.5/18.5: medido no pior caso do recorte (4 rubricas + 13 sub —
-        # SP, Ijuí, Brasília), que precisa fechar acima de SAFE_BOTTOM no A5.
-        row_h = 20.5 if nivel == 0 else 18.5
+        row_h = self.ALT_LINHA_N12[nivel] * escala
         y_bot = y_top - row_h
         cor = _cor_supera(pct)
 
@@ -3489,7 +3504,7 @@ class FolhetoIFEM(FolhetoFNP):
                           _reais(per_capita, em_mil),
                           11 if nivel == 0 else 9.5, 7 if nivel == 0 else 5)
         self._caixas(c, x, y_top, row_h, m_uf, m_nac, em_mil,
-                     7.5 if nivel == 0 else 7, 17)
+                     7.5 if nivel == 0 else 7, 17 * escala)
         return y_bot
 
     def _barra_valor(self, c, x, y_top, row_h, frac_pct, cor, texto, fs_num, bar_h):
